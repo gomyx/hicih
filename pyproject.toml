@@ -1,0 +1,4 @@
+[project]
+name = "hicih"
+version = "0.1.0"
+description = "hicih - date header for email addresses and headers, in Python"
