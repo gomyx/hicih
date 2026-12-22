@@ -1,89 +1,66 @@
 # hicih
 
-hicih handles date header for email addresses and headers with no configuration and no third-party packages.
+JSON lines query tool: hicih filters and summarizes newline delimited JSON from the terminal without loading the whole file.
 
-hicih - date header for email addresses and headers, in Python
+## Why another one
 
-## More docs
+General JSON processors are expressive and slow to learn. Most questions asked of a log file are small: which records have status 500, how many per route, what is the slowest. hicih covers those with flags instead of a language.
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-
-## Motivation
-
-It is easy to assume this is solved. It is not: header lines must be folded under 998 characters, while internationalized addresses need SMTPUTF8 support end to end.
-
-## Running it
+## Examples
 
 ```sh
-python -m hicih sample.email
+hicih app.log --where status=500 --pick ts,path
+hicih app.log --group path --count
+hicih app.log --where 'ms>800' --top 5 ms
 ```
 
-From code:
-
-```python
-from main import run
-
-code = run(["--format ndjson", "sample.email"])
-raise SystemExit(code)
-```
-
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
-
-## What it catches
-
-- A valid syntax says nothing about whether the mailbox exists.
-- Plus addressing (user+tag) is supported by many providers but not all.
-- The local part is case-sensitive by spec but almost never in practice.
-
-## Getting it
-
-```sh
-pip install git+https://github.com/gomyx/hicih
-```
-
-Single file, standard library only. Works on Python 3.10 or newer.
+Nested fields use dots, as in `req.headers.host`, and array elements use a number, as in `tags.0`.
 
 ## Flags
 
-| Option | Effect |
+| Flag | Effect |
 |---|---|
-| `--limit N` | inspect at most N addresss |
-| `--fail-fast` | stop at the first finding |
-| `--format ndjson` | one JSON object per finding |
-| `--silent` | suppress output; rely on the exit code |
-| `-` | read from stdin |
+| `--where` | keep records matching a comparison, repeatable |
+| `--pick` | print only the named fields |
+| `--group` | bucket by a field |
+| `--count` | count per bucket |
+| `--top` | largest N by a numeric field |
+| `--tsv` | tabular output for spreadsheets |
 
-## Known gaps
+Repeated `--where` flags combine with AND. For OR, run twice or use the `in` operator, as in `status in 502,503`.
 
-Speed is secondary to correct, repeatable results.
+## Bad input
 
-## Helping out
+Real logs contain stack traces, half written lines and the occasional startup banner. A line that fails to parse is counted, not fatal, and the total is printed to standard error at the end. Pass `--strict` to stop at the first one with its line number.
 
-Patches with a fixture are easy to merge.
+## Memory and speed
 
-## Notes on email addresses and headers
+Records are handled one at a time. `--group` holds one counter per distinct value and `--top` holds a heap of N items, so the footprint depends on the question and not the file size. Gzip and zstd files are decompressed on the fly based on their magic bytes.
 
-Header lines must be folded under 998 characters. Internationalized addresses need SMTPUTF8 support end to end. A valid syntax says nothing about whether the mailbox exists. Plus addressing (user+tag) is supported by many providers but not all. The local part is case-sensitive by spec but almost never in practice. Display names with commas must be quoted.
+## Following a live file
 
-## Sample output
+`--follow` keeps reading as the file grows and reopens it after rotation by watching the inode. Group counts are then redrawn every two seconds, which is enough to watch a deploy settle.
 
-```
-hicih [repair] address #1: header lines must be folded under 998 characters
-hicih [pass] address #2: internationalized addresses need SMTPUTF8 support end to end
-hicih [pass] address #3: a valid syntax says nothing about whether the mailbox exists
-hicih [pass] address #4: plus addressing (user+tag) is supported by many providers bu
-hicih [pass] address #5: the local part is case-sensitive by spec but almost never in
-```
+## Exit status
 
-## Tests
+The result is 0 if any record matched, 1 if none did and 2 on a usage error, following the grep convention so it slots into shell conditionals.
 
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
+## Comparisons
 
-## Choices made
+The operators are `=`, `!=`, `<`, `>`, `~` for a regular expression and `in` for a list. Values are compared as numbers when both sides parse as numbers and as text otherwise. A missing field never matches, not even `!=`, so records without a status are not mistaken for successful ones; use `--missing status` to find them.
 
-Flags only, no config file. Output is ordered and reproducible. Ambiguity is reported, never guessed.
+## Timestamps
 
-## History
+Time filters accept `--since 15m` or an absolute RFC 3339 instant and apply to the field named by `--time-field`, which defaults to `ts`. Records with an unreadable time are counted alongside the parse failures.
 
-- v0.1.0: initial tagged release.
+## Composing
+
+Output is JSON lines again unless you ask for a table, so one invocation can feed the next or be piped into any other tool.
+
+## Installation
+
+The program is one static binary with no runtime to install, so it can be copied onto a production host during an incident and deleted afterwards. It reads files and standard input and writes nothing except its results.
+
+## When another tool fits better
+
+Reshaping documents, joining two logs or computing percentiles over hours of data are better done with a real query engine. hicih is for the first five minutes of looking. The binary is under five megabytes, small enough to copy over a slow shell session.
